@@ -1,4 +1,20 @@
 ---
+import { productsDatabase, categoryMap, sectionMeta } from '../data/products';
+
+const searchCategories = [
+  ...Object.values(sectionMeta).map((s) => ({ title: s.title, link: s.link })),
+  ...Object.values(categoryMap).map((c) => ({ title: c.title, link: c.link })),
+].filter((item, index, arr) => arr.findIndex((x) => x.link === item.link) === index);
+
+const searchProducts = Object.entries(productsDatabase).map(([slug, p]) => ({
+  slug,
+  title: p.title,
+  category: p.category,
+  categoryLink: categoryMap[p.category]?.link ?? '/catalog',
+  price: p.price,
+  img: p.images?.[0] ?? p.img ?? '',
+}));
+
 const navLinks = [
   {
     name: 'Каталог товарів',
@@ -41,13 +57,21 @@ const navLinks = [
         <span class="logo-text">PC<span class="accent">STORE</span></span>
       </a>
 
-      <div class="search-wrapper">
+      <div class="search-wrapper" id="searchWrapper">
         <input
           type="text"
+          id="searchInput"
           class="search-input"
           placeholder="Пошук комплектуючих (наприклад: RTX 4070)..."
+          autocomplete="off"
         />
-        <button class="search-btn">Знайти</button>
+        <button type="button" id="searchBtn" class="search-btn">Знайти</button>
+        <div class="search-results" id="searchResults" hidden></div>
+        <script
+          type="application/json"
+          id="headerSearchData"
+          set:html={JSON.stringify({ categories: searchCategories, products: searchProducts })}
+        />
       </div>
 
       <div class="user-actions">
@@ -167,9 +191,129 @@ const navLinks = [
   }
 
   .search-wrapper {
+    position: relative;
     flex-grow: 1;
     max-width: 600px;
     display: flex;
+  }
+
+  .search-results {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    background-color: var(--color-card);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    padding: 10px;
+    box-shadow: 0 18px 45px rgba(0, 0, 0, 0.75);
+    z-index: 250;
+    max-height: 440px;
+    overflow-y: auto;
+  }
+
+  .search-results[hidden] {
+    display: none;
+  }
+
+  :global(.search-group-title) {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--color-text-muted, #a0a0a0);
+    padding: 6px 10px 4px;
+  }
+
+  :global(.search-cats-list) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px 10px 10px;
+  }
+
+  :global(.search-cat-item) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background-color: var(--color-element);
+    border: 1px solid var(--color-border);
+    color: var(--color-text-main, #ffffff);
+    font-size: 13px;
+    font-weight: 500;
+    transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+  }
+
+  :global(.search-cat-item:hover),
+  :global(.search-cat-item.is-active) {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+    background-color: var(--color-element-hover);
+  }
+
+  :global(.search-prod-item) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    color: var(--color-text-main, #ffffff);
+    transition: background-color 0.15s;
+  }
+
+  :global(.search-prod-item:hover),
+  :global(.search-prod-item.is-active) {
+    background-color: var(--color-element);
+  }
+
+  :global(.search-prod-thumb) {
+    width: 42px;
+    height: 42px;
+    border-radius: 6px;
+    object-fit: cover;
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    flex-shrink: 0;
+  }
+
+  :global(.search-prod-info) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  :global(.search-prod-title) {
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  :global(.search-prod-cat) {
+    font-size: 12px;
+    color: var(--color-text-muted, #a0a0a0);
+  }
+
+  :global(.search-prod-price) {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--color-accent);
+    white-space: nowrap;
+  }
+
+  :global(.search-empty) {
+    padding: 14px 12px;
+    text-align: center;
+    color: var(--color-text-muted, #a0a0a0);
+    font-size: 14px;
+  }
+
+  :global(.search-empty a) {
+    color: var(--color-accent);
+    font-weight: 600;
+    margin-left: 6px;
   }
 
   .search-input {
@@ -401,5 +545,167 @@ const navLinks = [
         dropdown.classList.remove("is-open");
       });
     });
+
+    // Живий пошук у хедері
+    const searchWrapper = document.getElementById("searchWrapper");
+    const searchInput = document.getElementById("searchInput") as HTMLInputElement | null;
+    const searchBtn = document.getElementById("searchBtn");
+    const searchResults = document.getElementById("searchResults");
+    const dataEl = document.getElementById("headerSearchData");
+
+    if (searchWrapper && searchInput && searchBtn && searchResults && dataEl) {
+      type SearchCat = { title: string; link: string };
+      type SearchProd = {
+        slug: string;
+        title: string;
+        category: string;
+        categoryLink: string;
+        price: string;
+        img: string;
+      };
+
+      const data = JSON.parse(dataEl.textContent || "{}") as {
+        categories: SearchCat[];
+        products: SearchProd[];
+      };
+
+      let currentMatches: { cats: SearchCat[]; prods: SearchProd[] } = { cats: [], prods: [] };
+      let activeIdx = -1;
+
+      const escapeHtml = (str: string) =>
+        str.replace(/[&<>"']/g, (ch) =>
+          ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] || ch)
+        );
+
+      function closeSearch() {
+        searchResults!.hidden = true;
+        activeIdx = -1;
+      }
+
+      function updateActiveItem(items: NodeListOf<HTMLAnchorElement>) {
+        items.forEach((el, i) => el.classList.toggle("is-active", i === activeIdx));
+        if (activeIdx >= 0 && items[activeIdx]) {
+          items[activeIdx].scrollIntoView({ block: "nearest" });
+        }
+      }
+
+      function renderResults(rawQuery: string) {
+        const q = rawQuery.trim().toLowerCase();
+        if (!q) {
+          currentMatches = { cats: [], prods: [] };
+          closeSearch();
+          return;
+        }
+
+        const cats = data.categories
+          .filter((c) => c.title.toLowerCase().includes(q))
+          .slice(0, 4);
+
+        const prods = data.products
+          .filter(
+            (p) =>
+              p.title.toLowerCase().includes(q) ||
+              p.category.toLowerCase().includes(q) ||
+              p.slug.toLowerCase().includes(q)
+          )
+          .slice(0, 6);
+
+        currentMatches = { cats, prods };
+        activeIdx = -1;
+
+        if (cats.length === 0 && prods.length === 0) {
+          searchResults!.innerHTML = `
+            <div class="search-empty">
+              Нічого не знайдено за запитом «${escapeHtml(rawQuery.trim())}»
+              <a href="/catalog">Відкрити каталог →</a>
+            </div>
+          `;
+          searchResults!.hidden = false;
+          return;
+        }
+
+        let html = "";
+        if (cats.length > 0) {
+          html += `<div class="search-group-title">Категорії</div><div class="search-cats-list">`;
+          html += cats
+            .map(
+              (c) =>
+                `<a href="${escapeHtml(c.link)}" class="search-cat-item" data-search-item>${escapeHtml(c.title)} →</a>`
+            )
+            .join("");
+          html += `</div>`;
+        }
+
+        if (prods.length > 0) {
+          html += `<div class="search-group-title">Товари</div>`;
+          html += prods
+            .map(
+              (p) => `
+              <a href="/catalog/product/${escapeHtml(p.slug)}" class="search-prod-item" data-search-item>
+                ${p.img ? `<img src="${escapeHtml(p.img)}" alt="${escapeHtml(p.title)}" class="search-prod-thumb" loading="lazy" />` : ""}
+                <div class="search-prod-info">
+                  <div class="search-prod-title">${escapeHtml(p.title)}</div>
+                  <div class="search-prod-cat">${escapeHtml(p.category)}</div>
+                </div>
+                <span class="search-prod-price">${escapeHtml(p.price)}</span>
+              </a>
+            `
+            )
+            .join("");
+        }
+
+        searchResults!.innerHTML = html;
+        searchResults!.hidden = false;
+      }
+
+      function submitSearch() {
+        const items = searchResults!.querySelectorAll<HTMLAnchorElement>("[data-search-item]");
+        if (activeIdx >= 0 && items[activeIdx]) {
+          window.location.href = items[activeIdx].href;
+          return;
+        }
+
+        if (currentMatches.cats.length > 0) {
+          window.location.href = currentMatches.cats[0].link;
+        } else if (currentMatches.prods.length === 1) {
+          window.location.href = `/catalog/product/${currentMatches.prods[0].slug}`;
+        } else if (currentMatches.prods.length > 1) {
+          window.location.href = currentMatches.prods[0].categoryLink;
+        } else {
+          window.location.href = "/catalog";
+        }
+      }
+
+      searchInput.addEventListener("input", () => renderResults(searchInput.value));
+      searchInput.addEventListener("focus", () => {
+        if (searchInput.value.trim()) renderResults(searchInput.value);
+      });
+
+      searchInput.addEventListener("keydown", (e) => {
+        const items = searchResults.querySelectorAll<HTMLAnchorElement>("[data-search-item]");
+        if (e.key === "ArrowDown" && !searchResults.hidden && items.length > 0) {
+          e.preventDefault();
+          activeIdx = (activeIdx + 1) % items.length;
+          updateActiveItem(items);
+        } else if (e.key === "ArrowUp" && !searchResults.hidden && items.length > 0) {
+          e.preventDefault();
+          activeIdx = (activeIdx - 1 + items.length) % items.length;
+          updateActiveItem(items);
+        } else if (e.key === "Enter") {
+          e.preventDefault();
+          submitSearch();
+        } else if (e.key === "Escape") {
+          closeSearch();
+        }
+      });
+
+      searchBtn.addEventListener("click", submitSearch);
+
+      document.addEventListener("click", (e) => {
+        if (!searchWrapper.contains(e.target as Node)) {
+          closeSearch();
+        }
+      });
+    }
   });
 </script>
